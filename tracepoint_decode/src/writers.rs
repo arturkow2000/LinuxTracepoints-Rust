@@ -104,7 +104,17 @@ pub mod date_time {
                 tm: unsafe { core::mem::zeroed() },
             };
 
-            if unsafe { libc::gmtime_r(&value, &mut this.tm).is_null() } {
+            // Hack:
+            // target platform already uses -D_TIME_BITS=64 but libc crate doesn't
+            // know about that. Setting RUST_LIBC_UNSTABLE_GNU_TIME_BITS=64 breaks
+            // rust std build and it's easier to hack it here than build patched
+            // rust std.
+            extern "C" {
+                #[link_name = "__gmtime64_r"]
+                pub fn gmtime64_r(time_p: *const i64, result: *mut libc::tm) -> *mut libc::tm;
+            }
+
+            if unsafe { gmtime64_r(&value, &mut this.tm).is_null() } {
                 this.tm.tm_mday = 0;
             }
 
@@ -763,9 +773,9 @@ impl<'wri, W: fmt::Write + ?Sized> ValueWriter<'wri, W> {
     /// Writes e.g. `a3a2a1a0-b1b0-c1c0-d7d6-d5d4d3d2d1d0`.
     pub fn write_uuid(&mut self, value: &[u8; 16]) -> fmt::Result {
         let tmp = Guid::from_bytes_be(value).to_utf8_bytes();
-        return self.dest.write_str(unsafe {
-            str::from_utf8_unchecked(&tmp)
-        });
+        return self
+            .dest
+            .write_str(unsafe { str::from_utf8_unchecked(&tmp) });
     }
 
     /// Writes e.g. `01 1f f0`.
